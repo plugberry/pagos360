@@ -213,23 +213,29 @@ class PaymentProvider(models.Model):
             len(brands),
             len(installments),
         )
-        # 'next': act_window_close is what makes the web client reload the record after the
-        # notification closes — without it the toast shows but the available_*/excluded_* fields
-        # on screen stay stale. Same pattern as ensure_webhook() above.
-        return {
-            "type": "ir.actions.client",
-            "tag": "display_notification",
-            "params": {
-                "message": _(
-                    "Se sincronizaron %(installments)s cuotas y %(brands)s marcas de tarjeta disponibles.",
-                    installments=len(installments),
-                    brands=len(brands),
-                ),
-                "sticky": False,
-                "type": "success",
-                "next": {"type": "ir.actions.act_window_close"},
-            },
-        }
+        # The record has to reload, or the available_*/excluded_* fields on screen stay stale.
+        return self._pagos360_notification(
+            _(
+                "Se sincronizaron %(installments)s cuotas y %(brands)s marcas de tarjeta disponibles.",
+                installments=len(installments),
+                brands=len(brands),
+            ),
+            notification_type="success",
+            reload=True,
+        )
+
+    @api.model
+    def _pagos360_notification(self, message, notification_type=None, sticky=False, reload=False):
+        """Return the client action that shows `message` in a toast.
+
+        With `reload`, act_window_close makes the web client reload the record when the toast closes.
+        """
+        params = {"message": message, "sticky": sticky}
+        if notification_type:
+            params["type"] = notification_type
+        if reload:
+            params["next"] = {"type": "ir.actions.act_window_close"}
+        return {"type": "ir.actions.client", "tag": "display_notification", "params": params}
 
     def _pagos360_get_api_url(self):
         self.ensure_one()
@@ -324,11 +330,7 @@ class PaymentProvider(models.Model):
         providers = self.filtered(lambda p: p.code == "pagos360" and p.active)
         summaries = [self.env["payment.transaction"]._pagos360_collection_control(p) for p in providers]
         message = "\n".join(summaries) or _("There is no Pagos360 provider enabled or in test mode.")
-        return {
-            "type": "ir.actions.client",
-            "tag": "display_notification",
-            "params": {"message": message, "sticky": True},
-        }
+        return self._pagos360_notification(message, sticky=True)
 
     def _pagos360_get_webhook_base_url(self):
         # The platform domain does not change when a website moves; get_base_url() follows the
@@ -336,31 +338,21 @@ class PaymentProvider(models.Model):
         platform_url = self.env["ir.config_parameter"].sudo().get_str("saas_client.platform_url")
         return (platform_url or self.get_base_url()).replace("http:", "https:")
 
-    @api.depends("pagos360_api_key", "pagos360_test_api_key")
     def ensure_webhook(self):
         webhook_url = urljoin(self._pagos360_get_webhook_base_url(), Pagos360Controller._webhook_url)
+        event_types = self._get_event_types()
 
         message = _("Your Pagos360 Webhook was already set up.")
         notification_type = "success"
-        if not self._webhook_is_set(webhook_url):
-            data = {"webhook": {"url": webhook_url, "event_types": self._get_event_types()}}
+        if not self._webhook_is_set(webhook_url, event_types):
+            data = {"webhook": {"url": webhook_url, "event_types": event_types}}
             response = self._pagos360_make_request("/webhook", data=data)
             if response.get("id"):
                 message = _("Your Pagos360 Webhook was successfully set up.")
-                notification_type = "success"
             else:
                 message = _("Error setting your webhooks.")
                 notification_type = "danger"
-        return {
-            "type": "ir.actions.client",
-            "tag": "display_notification",
-            "params": {
-                "message": message,
-                "sticky": False,
-                "type": notification_type,
-                "next": {"type": "ir.actions.act_window_close"},
-            },
-        }
+        return self._pagos360_notification(message, notification_type=notification_type, reload=True)
 
     @api.model
     def _pagos360_is_odoo_webhook(self, url):
@@ -377,19 +369,21 @@ class PaymentProvider(models.Model):
                 return webhooks
             page += 1
 
-    def _webhook_is_set(self, webhook_url):
+    def _webhook_is_set(self, webhook_url, event_types=None):
         """Return whether webhook_url is registered with the current event types.
 
         Deletes it when its events differ, so it is created again. In production it also deletes
         the Odoo webhooks of other domains; in test mode it does not, because the sandbox account
         is shared by many databases. Webhooks of third parties (another path) are left untouched.
         """
+        if event_types is None:
+            event_types = self._get_event_types()
         is_set = False
         for webhook in self._pagos360_get_webhooks():
             url = webhook.get("url")
             if url == webhook_url:
                 webhook_events = {event["id"] for event in webhook["events"]}
-                if webhook_events == set(self._get_event_types()):
+                if webhook_events == set(event_types):
                     is_set = True
                     continue
             elif not self.is_live or not self._pagos360_is_odoo_webhook(url):
