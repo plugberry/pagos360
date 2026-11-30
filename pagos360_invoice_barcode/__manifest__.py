@@ -14,6 +14,7 @@
     "data": [
         "data/ir_cron_data.xml",
         "views/report_invoice.xml",
+        "wizards/account_move_send_wizard_views.xml",
     ],
     "installable": True,
     "application": False,

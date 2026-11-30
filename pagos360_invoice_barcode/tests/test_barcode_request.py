@@ -283,6 +283,38 @@ class TestBarcodeRequest(AccountTestInvoicingCommon):
         self.assertFalse(waiting.sending_data)
         self.assertTrue(waiting.pagos360_sending_data)
 
+    def _send_wizard(self, invoice):
+        return (
+            self.env["account.move.send.wizard"]
+            .with_context(active_model="account.move", active_ids=invoice.ids)
+            .create({"sending_methods": ["manual"]})
+        )
+
+    def test_the_send_wizard_can_send_without_the_barcode(self):
+        ready = self._post_invoice()
+        self._run_cron()
+        self.assertFalse(self._send_wizard(ready).pagos360_display_send_without_barcode)
+
+        invoice = self._post_invoice()
+        self.pagos360_down = True
+        wizard = self._send_wizard(invoice)
+        self.assertTrue(wizard.pagos360_display_send_without_barcode)
+
+        with (
+            mute_logger("odoo.addons.pagos360_invoice_barcode.models.account_move"),
+            self.assertRaisesRegex(UserError, "barcode"),
+        ):
+            wizard.action_send_and_print()
+
+        wizard.pagos360_send_without_barcode = True
+        with mute_logger("odoo.addons.pagos360_invoice_barcode.models.account_move"):
+            wizard.action_send_and_print()
+
+        self.assertTrue(invoice.invoice_pdf_report_id)
+        self.assertFalse(invoice.pagos360_barcode)
+        # The cron keeps requesting it, for the payment link and the next prints.
+        self.assertTrue(invoice.pagos360_barcode_pending_since)
+
     def test_a_send_that_must_not_raise_waits_instead(self):
         invoice = self._post_invoice()
         self.pagos360_down = True
@@ -359,22 +391,43 @@ class TestBarcodeRequest(AccountTestInvoicingCommon):
         self.assertEqual(invoice.pagos360_barcode_tries, 0)
 
     def test_a_send_that_reaches_the_last_try_tells_the_responsible(self):
-        # The cron no longer takes an invoice whose last try was made by a send.
+        # The cron no longer takes an invoice whose last try was made by a send. Only a send that
+        # does not stop keeps its try: a stopped one raises and the transaction is rolled back.
         invoice = self._post_invoice()
         invoice.invoice_user_id = self.env.user
         invoice.pagos360_barcode_tries = 4
         self.pagos360_down = True
+        send = self.env["account.move.send"].with_context(pagos360_send_without_barcode=True)
 
         with mute_logger("odoo.addons.pagos360_invoice_barcode.models.account_move"):
-            self.env["account.move.send"]._generate_and_send_invoices(invoice, from_cron=True)
+            send._generate_and_send_invoices(invoice, sending_methods=["manual"])
 
         self.assertEqual(invoice.pagos360_barcode_tries, 5)
         self.assertEqual(len(invoice.activity_ids), 1)
 
         with mute_logger("odoo.addons.pagos360_invoice_barcode.models.account_move"):
-            self.env["account.move.send"]._generate_and_send_invoices(invoice, from_cron=True)
+            send._generate_and_send_invoices(invoice, sending_methods=["manual"])
 
         self.assertEqual(len(invoice.activity_ids), 1)
+
+    def test_a_send_nobody_waits_for_does_not_request_the_barcode(self):
+        invoice = self._post_invoice()
+        paid = self._post_invoice()
+        self.env["account.payment.register"].with_context(active_model="account.move", active_ids=paid.ids).create(
+            {"amount": paid.amount_residual}
+        )._create_payments()
+        self._queue(invoice)
+        self._queue(paid)
+
+        self.env["account.move.send"]._generate_and_send_invoices(invoice, from_cron=True)
+        self.env["account.move.send"]._generate_and_send_invoices(invoice, allow_raising=False, allow_fallback_pdf=True)
+        self.env["account.move.send"]._generate_and_send_invoices(paid, from_cron=True)
+
+        self.assertFalse(self.requests)
+        self.assertEqual(invoice.pagos360_barcode_tries, 0)
+        self.assertTrue(invoice.pagos360_barcode_pending_since)
+        self.assertTrue(invoice.pagos360_sending_data)
+        self.assertFalse(paid.pagos360_barcode_pending_since)
 
     def test_an_invoice_paid_by_its_transaction_is_not_requested(self):
         # A subscription with a saved token posts its invoice once the charge is done, right
