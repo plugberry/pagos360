@@ -12,6 +12,7 @@
         "payment_pagos360",
     ],
     "data": [
+        "data/ir_actions_server_data.xml",
         "data/ir_cron_data.xml",
         "views/report_invoice.xml",
         "wizards/account_move_send_wizard_views.xml",

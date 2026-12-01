@@ -527,3 +527,28 @@ class TestBarcodeRequest(AccountTestInvoicingCommon):
 
         self.assertTrue(invoice.pagos360_barcode_pending_since)
         self.assertFalse(invoice.pagos360_barcode_last_try)
+
+    def test_the_list_action_queues_again_the_invoices_the_cron_gave_up(self):
+        self.pagos360_down = True
+        gave_up = self._post_invoice()
+        gave_up.write({"pagos360_barcode_tries": 5, "pagos360_barcode_last_try": fields.Datetime.now()})
+        paid = self._post_invoice()
+        paid.write({"pagos360_barcode_pending_since": False, "pagos360_barcode": BARCODE})
+        draft = self.init_invoice("out_invoice", amounts=[1000.0], taxes=[])
+        self.pagos360_down = False
+
+        action = (gave_up | paid | draft).action_pagos360_request_barcode()
+
+        self.assertEqual(action["params"]["type"], "success")
+        self.assertEqual(gave_up.pagos360_barcode_tries, 0)
+        self.assertFalse(gave_up.pagos360_barcode_last_try)
+        self.assertFalse(draft.pagos360_barcode_pending_since)
+        self._run_cron()
+        self.assertEqual(gave_up.pagos360_barcode, BARCODE)
+
+    def test_the_list_action_warns_when_nothing_is_queued(self):
+        draft = self.init_invoice("out_invoice", amounts=[1000.0], taxes=[])
+
+        action = draft.action_pagos360_request_barcode()
+
+        self.assertEqual(action["params"]["type"], "warning")

@@ -161,6 +161,37 @@ class AccountMove(models.Model):
             )
             self.env.ref("pagos360_invoice_barcode.ir_cron_pagos360_invoice_barcode")._trigger()
 
+    def action_pagos360_request_barcode(self):
+        """Queue again the barcode request of the selected invoices, e.g. after the cron gave up.
+
+        The request is made by the cron and not here: a HTTP per invoice would hold the user.
+        """
+        invoices = self._pagos360_needs_barcode()
+        companies = invoices._pagos360_get_providers().company_id
+        invoices = invoices.filtered(lambda inv: inv.company_id in companies)
+        if invoices:
+            invoices.write(
+                {
+                    "pagos360_barcode_pending_since": fields.Datetime.now(),
+                    "pagos360_barcode_tries": 0,
+                    "pagos360_barcode_last_try": False,
+                }
+            )
+            self.env.ref("pagos360_invoice_barcode.ir_cron_pagos360_invoice_barcode")._trigger()
+        skipped = len(self) - len(invoices)
+        message = _("%s invoice(s) queued to request the Pagos360 barcode.", len(invoices))
+        if skipped:
+            message += " " + _(
+                "%s skipped: they are not unpaid posted customer invoices, already have the barcode or"
+                " their company has no Pagos360 provider.",
+                skipped,
+            )
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {"message": message, "type": "success" if invoices else "warning", "sticky": False},
+        }
+
     def _pagos360_stop_waiting(self):
         """The invoices no longer wait for a barcode: put back in the sending queue the ones that were in it."""
         for invoice in self:
