@@ -500,3 +500,30 @@ class TestBarcodeRequest(AccountTestInvoicingCommon):
         self.assertFalse(invoice.activity_ids)
         new_bodies = (invoice.message_ids - messages_before).mapped("body")
         self.assertEqual(len([body for body in new_bodies if "did not return the barcode" in body]), 1)
+
+    def test_an_invoice_posted_in_background_waits_for_its_barcode(self):
+        if "background_post" not in self.env["account.move"]._fields:
+            self.skipTest("account_background_post is not installed")
+        invoice = self.init_invoice("out_invoice", amounts=[1000.0], taxes=[])
+
+        invoice.with_context(force_background_post=True).action_post()
+        self.assertEqual(invoice.state, "draft")
+        self.assertFalse(invoice.pagos360_barcode_pending_since)
+
+        self.env["account.move"]._cron_background_post_invoices(ids=invoice.ids)
+        self.assertEqual(invoice.state, "posted")
+        self.assertTrue(invoice.pagos360_barcode_pending_since)
+
+        self._run_cron()
+        self.assertEqual(invoice.pagos360_barcode, BARCODE)
+
+    def test_confirming_again_resets_the_last_try(self):
+        # A recent last_try from a previous attempt would keep the cron from taking the invoice for
+        # up to BARCODE_RETRY_MINUTES after it is confirmed: confirming again must start it over.
+        invoice = self.init_invoice("out_invoice", amounts=[1000.0], taxes=[])
+        invoice.pagos360_barcode_last_try = fields.Datetime.now()
+
+        invoice.action_post()
+
+        self.assertTrue(invoice.pagos360_barcode_pending_since)
+        self.assertFalse(invoice.pagos360_barcode_last_try)
