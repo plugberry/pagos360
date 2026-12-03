@@ -1,6 +1,6 @@
 {
     "name": "Pagos360 Invoice Barcode",
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.1.0",
     "summary": "Agrega códigos de barras de Pagos360 en las facturas",
     "category": "Accounting/Payment Providers",
     "author": "Plugberry",
