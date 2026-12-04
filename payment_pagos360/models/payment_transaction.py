@@ -298,6 +298,7 @@ class PaymentTransaction(models.Model):
         )
         if not payload.get(amount_key):
             return None
+<<<<<<< 3a58e37f1ecb24f9f43b7e791f6f71fef3ddd956
         if self.pagos360_adhesion_type:
             amounts = [payload[amount_key]]
         else:
@@ -309,6 +310,34 @@ class PaymentTransaction(models.Model):
             ]
             if not amounts:
                 return None
+||||||| 7fd3ff47ae948e89bf5c8ab582e21fbe0dcfeb1d
+        amount = 0.0
+        if not self.pagos360_adhesion_type:
+            for result in payload.get("request_result", []):
+                amount += result.get("amount", 0.0)
+        elif self.pagos360_adhesion_type == "adhesion":
+            amount += payload.get("first_total", 0.0)
+        elif self.pagos360_adhesion_type == "card_adhesion":
+            amount += payload.get("amount", 0.0)
+
+=======
+        amount = 0.0
+        if not self.pagos360_adhesion_type:
+            # Rejected attempts are listed too: only the collected ones were paid.
+            amounts = [
+                result.get("amount", 0.0)
+                for result in payload[amount_key]
+                if str(result.get("type", "")).startswith("collected")
+            ]
+            if not amounts:
+                return None
+            amount = sum(amounts, 0.0)
+        elif self.pagos360_adhesion_type == "adhesion":
+            amount += payload.get("first_total", 0.0)
+        elif self.pagos360_adhesion_type == "card_adhesion":
+            amount += payload.get("amount", 0.0)
+
+>>>>>>> 95850d676b0b72c7d27b0121b6002bea3333dda7
         return {
             "amount": sum(amounts, 0.0),
             "currency_code": self.currency_id.name,
