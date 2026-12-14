@@ -1,0 +1,12 @@
+# Do NOT update manually; changes here will be overwritten by Copier
+_commit: 935f0cf
+_src_path: https://github.com/ingadhoc/addons-repo-template.git
+description: ''
+gitignore_extra: []
+is_private: true
+name: pagos360
+odoo_version: 16.0
+org: plugberry
+repo_type: odoo
+slug: pagos360
+
