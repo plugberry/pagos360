@@ -1,5 +1,5 @@
-[![Coverage Status](https://coveralls.io/repos/ingadhoc//badge.png?branch=18.0)](https://coveralls.io/r/ingadhoc/?branch=18.0)
-[![Code Climate](https://codeclimate.com/github/ingadhoc//badges/gpa.svg)](https://codeclimate.com/github/ingadhoc/)
+[![Coverage Status](https://coveralls.io/repos/plugberry/pagos360/badge.png?branch=18.0)](https://coveralls.io/r/plugberry/pagos360?branch=18.0)
+[![Code Climate](https://codeclimate.com/github/plugberry/pagos360/badges/gpa.svg)](https://codeclimate.com/github/plugberry/pagos360)
 
 # pagos360
 
