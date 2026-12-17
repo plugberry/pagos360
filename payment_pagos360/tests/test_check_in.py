@@ -103,6 +103,23 @@ class TestCheckIn(TransactionCase):
         self.assertIn("created_at_gte=", calls[0])
         self.assertEqual(tx.state, "done")
 
+    def test_adhesion_lookup_only_processes_exact_reference(self):
+        tx = self._make_tx()
+        tx.write({"operation": "validation", "reference": "SO100"})
+        rows = [
+            {"id": 1, "state": "signed", "external_reference": "SO100-1"},
+            {"id": 2, "state": "signed", "external_reference": "SO1000"},
+            {"id": 3, "state": "signed", "external_reference": "SO100"},
+        ]
+        with (
+            patch.object(type(self.provider), "_pagos360_make_request", return_value={"data": rows}),
+            patch.object(type(tx), "_process") as mock_process,
+        ):
+            payloads = tx._pagos360_fetch_and_process_transaction()
+        # One call per endpoint (card_adhesion and adhesion), each returning the same rows.
+        self.assertEqual([p["entity_id"] for p in payloads], [3, 3])
+        self.assertEqual(mock_process.call_count, 2)
+
     def test_explicit_date_range(self):
         from_date = fields.Date.today() - relativedelta(months=6)
         to_date = fields.Date.today()
