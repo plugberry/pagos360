@@ -587,10 +587,16 @@ class PaymentTransaction(models.Model):
         ref_sanitized = self._pagos360_sanitized_reference()
         entities = []
         if self.operation == "validation":
+            reference = (self.reference or "").strip()
             for entity_name in ("card_adhesion", "adhesion"):
                 endpoint = f"{provider._pagos360_entity_path(entity_name)}?external_reference={ref_sanitized}&page=1"
                 datas = provider._pagos360_make_request(endpoint, method="GET")
-                entities += [(entity_name, data) for data in datas.get("data") or []]
+                # The filter is not exact: SO1 can also return the adhesions of SO1-1 or SO10.
+                entities += [
+                    (entity_name, data)
+                    for data in datas.get("data") or []
+                    if (data.get("external_reference") or "").strip() == reference
+                ]
         elif not self.pagos360_adhesion_type:
             entities.append(("payment_request", self._pagos360_get_payment_request()))
         else:
