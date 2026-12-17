@@ -912,6 +912,22 @@ class PaymentTransaction(models.Model):
             return
         if self.child_transaction_ids.filtered(lambda c: c.operation == "online_token"):
             return
+        previous_charges = self._pagos360_get_adhesion_charges()
+        if previous_charges:
+            _logger.warning(
+                "Pagos 360: not charging again the adhesion of validation tx %s, it already has %s.",
+                self.reference,
+                ", ".join(previous_charges.mapped("reference")),
+            )
+            self._pagos360_control_post_note(
+                _(
+                    "The adhesion of transaction %(reference)s already has the charge %(charges)s, "
+                    "so it was not charged again. Please review it before charging.",
+                    reference=self.reference,
+                    charges=", ".join(previous_charges.mapped("reference")),
+                )
+            )
+            return
 
         amount = self.pagos360_child_amount
         if not amount:
@@ -933,6 +949,34 @@ class PaymentTransaction(models.Model):
             self.reference,
         )
         child._charge_with_token()
+
+    def _pagos360_get_adhesion_charges(self):
+        """Return the charges, other than this one's children, made with the adhesion of its token.
+
+        Every signed validation creates its own token, so the same adhesion can be behind several tokens.
+        Canceled and failed charges do not count: the adhesion can be charged again.
+        """
+        self.ensure_one()
+        tokens = self.token_id
+        if self.token_id.provider_ref:
+            tokens |= (
+                self.env["payment.token"]
+                .with_context(active_test=False)
+                .search(
+                    [
+                        ("provider_id", "=", self.provider_id.id),
+                        ("provider_ref", "=", self.token_id.provider_ref),
+                    ]
+                )
+            )
+        return self.search(
+            [
+                ("token_id", "in", tokens.ids),
+                ("operation", "=", "online_token"),
+                ("state", "not in", ("cancel", "error")),
+                ("id", "not in", self.child_transaction_ids.ids),
+            ]
+        )
 
     def _pagos360_get_child_link_vals(self):
         """Return M2M commands to propagate sale order and invoice links to the child.
