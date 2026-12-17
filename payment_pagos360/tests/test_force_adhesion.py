@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from odoo.tests.common import TransactionCase, tagged
+from odoo.tools import mute_logger
 
 
 @tagged("post_install", "-at_install")
@@ -60,8 +61,8 @@ class TestAdhesionFlow(TransactionCase):
 
     # --- _pagos360_spawn_child_charge -------------------------------------------------
 
-    def _make_validation_tx(self, child_amount=500.0, with_token=True):
-        token = self.env.ref("payment_pagos360.pagos360_tests_token") if with_token else False
+    def _make_validation_tx(self, child_amount=500.0, with_token=True, token=None):
+        token = token or (self.env.ref("payment_pagos360.pagos360_tests_token") if with_token else False)
         tx = self.env["payment.transaction"].create(
             {
                 "provider_id": self.provider.id,
@@ -116,3 +117,31 @@ class TestAdhesionFlow(TransactionCase):
         child = parent.child_transaction_ids
         child._pagos360_spawn_child_charge()
         self.assertFalse(child.child_transaction_ids)
+
+    def _make_other_token(self):
+        # A new signed validation creates its own token for the same adhesion.
+        return self.env.ref("payment_pagos360.pagos360_tests_token").copy({"partner_id": self.partner.id})
+
+    @mute_logger("odoo.addons.payment_pagos360.models.payment_transaction")
+    def test_spawn_noop_when_adhesion_already_charged(self):
+        first = self._make_validation_tx(child_amount=500.0)
+        with (
+            patch.object(type(self.env["payment.transaction"]), "_charge_with_token", return_value=None) as mock_charge,
+            patch.object(self.env.cr, "commit", lambda: None),
+        ):
+            first._pagos360_spawn_child_charge()
+            second = self._make_validation_tx(child_amount=500.0, token=self._make_other_token())
+            second._pagos360_spawn_child_charge()
+        self.assertEqual(len(first.child_transaction_ids), 1)
+        self.assertFalse(second.child_transaction_ids)
+        mock_charge.assert_called_once()
+
+    @mute_logger("odoo.addons.payment_pagos360.models.payment_transaction")
+    def test_spawn_charges_again_when_previous_charge_was_canceled(self):
+        first = self._make_validation_tx(child_amount=500.0)
+        with patch.object(type(self.env["payment.transaction"]), "_charge_with_token", return_value=None):
+            first._pagos360_spawn_child_charge()
+            first.child_transaction_ids.with_context(payment_safe_write=True)._set_canceled()
+            second = self._make_validation_tx(child_amount=500.0, token=self._make_other_token())
+            second._pagos360_spawn_child_charge()
+        self.assertEqual(len(second.child_transaction_ids), 1)
