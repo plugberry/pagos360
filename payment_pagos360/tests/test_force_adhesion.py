@@ -125,9 +125,10 @@ class TestAdhesionFlow(TransactionCase):
     @mute_logger("odoo.addons.payment_pagos360.models.payment_transaction")
     def test_spawn_noop_when_adhesion_already_charged(self):
         first = self._make_validation_tx(child_amount=500.0)
-        with patch.object(
-            type(self.env["payment.transaction"]), "_charge_with_token", return_value=None
-        ) as mock_charge:
+        with (
+            patch.object(type(self.env["payment.transaction"]), "_charge_with_token", return_value=None) as mock_charge,
+            patch.object(self.env.cr, "commit", lambda: None),
+        ):
             first._pagos360_spawn_child_charge()
             second = self._make_validation_tx(child_amount=500.0, token=self._make_other_token())
             second._pagos360_spawn_child_charge()
@@ -140,7 +141,7 @@ class TestAdhesionFlow(TransactionCase):
         first = self._make_validation_tx(child_amount=500.0)
         with patch.object(type(self.env["payment.transaction"]), "_charge_with_token", return_value=None):
             first._pagos360_spawn_child_charge()
-            first.child_transaction_ids._set_canceled()
+            first.child_transaction_ids.with_context(payment_safe_write=True)._set_canceled()
             second = self._make_validation_tx(child_amount=500.0, token=self._make_other_token())
             second._pagos360_spawn_child_charge()
         self.assertEqual(len(second.child_transaction_ids), 1)
