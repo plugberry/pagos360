@@ -347,6 +347,7 @@ class PaymentTransaction(models.Model):
         if paid_at:
             self.pagos360_effective_payment_date = paid_at[:10]
         payment_status = payment_data.get("type")
+        previous_state = self.state
         try:
             if payment_status in [
                 "pending",
@@ -412,6 +413,7 @@ class PaymentTransaction(models.Model):
                 - Mensaje de Error": {e}<br/>
             """
             self._set_error("PAGOS360: " + message)
+        self._pagos360_post_status_note(previous_state, payment_status)
 
     def _pagos360_get_paid_at_from_request(self, entity_name, entity_id):
         """Fetch entity info from Pagos360 and extract the first available paid_at value."""
@@ -836,6 +838,33 @@ class PaymentTransaction(models.Model):
         sale_orders = self.sale_order_ids if "sale_order_ids" in self._fields else []
         for document in [*self.invoice_ids, *sale_orders]:
             document.message_post(body=message, subtype_xmlid="mail.mt_note")
+
+    def _pagos360_post_status_note(self, previous_state, payment_status):
+        """Leave an internal note on the sale orders when the transaction changed state."""
+        if self.state == previous_state or "sale_order_ids" not in self._fields:
+            return
+        if self.state == "pending":
+            if self.pagos360_adhesion_type:
+                message = _("PAGOS360: adhesion sent, pending signature.")
+            else:
+                message = _("PAGOS360: payment pending.")
+        elif self.state == "done" and payment_status == "signed":
+            message = _("PAGOS360: adhesion signed, the charge is in process.")
+        elif self.state == "done" and self.pagos360_effective_payment_date:
+            message = _("PAGOS360: payment collected on %s.", self.pagos360_effective_payment_date)
+        elif self.state == "done":
+            message = _("PAGOS360: payment collected.")
+        elif self.state == "cancel" and payment_status == "reverted":
+            message = _("PAGOS360: payment reverted.")
+        elif self.state == "cancel":
+            message = _("PAGOS360: payment not completed (%s).", payment_status)
+        else:
+            return
+        try:
+            for order in self.sale_order_ids:
+                order.message_post(body=message, subtype_xmlid="mail.mt_note")
+        except Exception:
+            _logger.exception("PAGOS360: could not post the status note of transaction %s", self.reference)
 
     def pagos360_cancel_transactions(self):
         for tx in self.filtered(lambda t: t.pagos360_adhesion_type in ["adhesion", "card_adhesion"]):
