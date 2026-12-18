@@ -674,6 +674,8 @@ class PaymentTransaction(models.Model):
         :return: The summary line, also written to the log.
         :rtype: str
         """
+        # Inherited by every transaction read here: the control never creates a charge.
+        self = self.with_context(pagos360_control=True)
         day = provider._pagos360_get_control_date()
         max_errors = self.env["ir.config_parameter"].sudo().get_int("pagos360.control_max_consecutive_errors", 5)
         prefix = "PAGOS360 CONTROL provider %s day %s: " % (provider.id, day)
@@ -966,6 +968,13 @@ class PaymentTransaction(models.Model):
             _logger.info(
                 "Pagos 360: skipping child charge spawn for tx %s — pagos360_child_amount is empty",
                 self.reference,
+            )
+            return
+
+        if self.env.context.get("pagos360_control"):
+            _logger.warning("Pagos 360 control: not charging the signed adhesion of tx %s.", self.reference)
+            self._pagos360_control_post_note(
+                _("The adhesion of transaction %s was signed but not charged. Please review it.", self.reference)
             )
             return
 
