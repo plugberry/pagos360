@@ -162,24 +162,22 @@ class TestCollectionControl(TransactionCase):
             self.assertEqual((debit.state, other_debit.state, adhesion.state), ("done", "pending", "done"))
         with self.subTest("contracargo: queda cancelada, con su pago cancelado"):
             self.assertEqual((reverted.state, reverted.payment_id.state), ("cancel", "canceled"))
-        with self.subTest("adhesión firmada: queda confirmada y dispara su cobro hijo"):
-            child = signed.child_transaction_ids
-            self.assertEqual(
-                (signed.state, child.operation, child.amount, child.state), ("done", "online_token", 750.0, "pending")
-            )
+        with self.subTest("adhesión firmada: queda confirmada, pero el control no genera su cobro hijo"):
+            self.assertEqual(signed.state, "done")
+            self.assertFalse(signed.child_transaction_ids)
         with self.subTest("cancelada con cobro: sigue cancelada y su factura recibe una nota interna"):
             # The core already logs the cancellation on the invoice: look for the control note.
             notes = invoice.message_ids.filtered(lambda m: "1005" in (m.body or ""))
             self.assertEqual((canceled.state, notes.subtype_id), ("cancel", self.env.ref("mail.mt_note")))
 
         # Second layer: only what Odoo had not resolved was checked, no transaction has two active
-        # payments, and the only transaction created is the child charge.
+        # payments, and the control creates no transaction at all.
         self.assertEqual(set(checked), {pending, debit, reverted, signed})
         payments = self.env["account.payment"].search(
             [("payment_transaction_id", "in", txs_before.ids), ("state", "!=", "canceled")]
         )
         self.assertEqual(len(payments), len(payments.payment_transaction_id))
-        self.assertEqual(self.Transaction.search([]) - txs_before, child)
+        self.assertFalse(self.Transaction.search([]) - txs_before)
         self.assertEqual(already_done.state, "done")
         self.assertIn("rescued=4", summary)
         self.assertIn("unmatched=1", summary)
