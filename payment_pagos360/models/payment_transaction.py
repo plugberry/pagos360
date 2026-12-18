@@ -840,24 +840,23 @@ class PaymentTransaction(models.Model):
             document.message_post(body=message, subtype_xmlid="mail.mt_note")
 
     def _pagos360_post_status_note(self, previous_state, payment_status):
-        """Leave an internal note on the sale orders when the transaction changed state."""
+        """Leave an internal note on the sale orders with what Odoo does not log by itself.
+
+        Odoo logs the state of the transactions on the linked documents, except for the
+        validation transaction that holds the adhesion, and it does not log the payment date.
+        """
         if self.state == previous_state or "sale_order_ids" not in self._fields:
             return
-        if self.state == "pending":
-            if self.pagos360_adhesion_type:
-                message = _("PAGOS360: adhesion sent, pending signature.")
-            else:
-                message = _("PAGOS360: payment pending.")
-        elif self.state == "done" and payment_status == "signed":
-            message = _("PAGOS360: adhesion signed, the charge is in process.")
-        elif self.state == "done" and self.pagos360_effective_payment_date:
-            message = _("PAGOS360: payment collected on %s.", self.pagos360_effective_payment_date)
+        if self.operation != "validation":
+            if self.state != "done" or not self.pagos360_effective_payment_date:
+                return
+            message = _("PAGOS360: payment date %s.", self.pagos360_effective_payment_date)
+        elif self.state == "pending":
+            message = _("PAGOS360: adhesion sent, pending signature.")
         elif self.state == "done":
-            message = _("PAGOS360: payment collected.")
-        elif self.state == "cancel" and payment_status == "reverted":
-            message = _("PAGOS360: payment reverted.")
+            message = _("PAGOS360: adhesion signed, the charge is in process.")
         elif self.state == "cancel":
-            message = _("PAGOS360: payment not completed (%s).", payment_status)
+            message = _("PAGOS360: adhesion not completed (%s).", payment_status)
         else:
             return
         try:
