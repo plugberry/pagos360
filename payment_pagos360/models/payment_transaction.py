@@ -847,17 +847,17 @@ class PaymentTransaction(models.Model):
         """
         if self.state == previous_state or "sale_order_ids" not in self._fields:
             return
-        if self.operation != "validation":
-            if self.state != "done" or not self.pagos360_effective_payment_date:
-                return
+        if self.operation == "validation":
+            message = {
+                "pending": _("PAGOS360: adhesion sent, pending signature."),
+                "done": _("PAGOS360: adhesion signed, the charge is in process."),
+                "cancel": _("PAGOS360: adhesion not completed (%s).", payment_status),
+            }.get(self.state)
+        elif self.state == "done" and self.pagos360_effective_payment_date:
             message = _("PAGOS360: payment date %s.", self.pagos360_effective_payment_date)
-        elif self.state == "pending":
-            message = _("PAGOS360: adhesion sent, pending signature.")
-        elif self.state == "done":
-            message = _("PAGOS360: adhesion signed, the charge is in process.")
-        elif self.state == "cancel":
-            message = _("PAGOS360: adhesion not completed (%s).", payment_status)
         else:
+            return
+        if not message:
             return
         try:
             for order in self.sale_order_ids:
