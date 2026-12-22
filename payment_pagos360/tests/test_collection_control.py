@@ -183,6 +183,25 @@ class TestCollectionControl(TransactionCase):
         self.assertIn("unmatched=1", summary)
 
     @mute_logger(LOGGER)
+    def test_control_unknown_debit(self):
+        """A collected debit that Odoo does not know leaves a note on the customer of its adhesion."""
+        token = self.token.copy({"partner_id": self.partner.id, "pagos360_external_reference": "ADHESION-1"})
+        self._make_tx("online_token", token_id=token.id, provider_reference="2001")
+        self._run_control(
+            reports={
+                "collection": [
+                    {"request_id": 2001, "external_reference": "ADHESION-1"},
+                    {"request_id": 2002, "external_reference": "ADHESION-1"},
+                    {"request_id": 2003, "external_reference": "NOT-IN-ODOO"},
+                ]
+            }
+        )
+        notes = self.partner.message_ids.filtered(lambda m: "ADHESION-1" in (m.body or ""))
+        self.assertEqual(len(notes), 1)
+        self.assertIn("2002", notes.body)
+        self.assertEqual(notes.subtype_id, self.env.ref("mail.mt_note"))
+
+    @mute_logger(LOGGER)
     def test_control_expired(self):
         """Step 2. Red if the due date is compared with `<=`, or if the control day is taken in UTC."""
         with freeze_time(self.now.replace(hour=1)):  # still the day before in Argentina
