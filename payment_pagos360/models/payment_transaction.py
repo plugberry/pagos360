@@ -787,6 +787,8 @@ class PaymentTransaction(models.Model):
                     # The sandbox account is shared by every test database.
                     level = logging.INFO if not tx and provider.state == "test" else logging.WARNING
                     _logger.log(level, prefix + "%s matches %s transactions.", row_label, len(tx))
+                    if not tx and kind == "collection":
+                        self._pagos360_control_note_unknown_debit(provider, row, day)
                     continue
                 touched |= tx
                 if tx.state in resolved:
@@ -829,6 +831,33 @@ class PaymentTransaction(models.Model):
         if not tx and reference:
             tx = self.search(domain + [("reference", "=", reference), ("pagos360_adhesion_type", "=", False)])
         return tx
+
+    @api.model
+    def _pagos360_control_note_unknown_debit(self, provider, row, day):
+        """Leave a note on the customer if Pagos360 collected a debit of their adhesion that Odoo does not know.
+
+        It happens when Pagos360 creates a debit but its answer never arrives, so it may have been charged twice.
+        """
+        reference = row.get("external_reference")
+        token = (
+            self.env["payment.token"]
+            .with_context(active_test=False)
+            .search([("provider_id", "=", provider.id), ("pagos360_external_reference", "=", reference)], limit=1)
+        )
+        if not reference or not token:
+            return
+        token.partner_id.message_post(
+            body=_(
+                "Pagos360 collected debit %(debit)s of adhesion %(reference)s on %(date)s, but Odoo has no "
+                "transaction for it. Please check whether the customer was charged twice.",
+                debit=row.get("request_id"),
+                reference=reference,
+                date=format_date(self.env, day),
+            ),
+            subtype_xmlid="mail.mt_note",
+        )
+        # A failed check of the next transaction rolls back.
+        self.env.cr.commit()  # pylint: disable=invalid-commit
 
     @api.model
     def _pagos360_control_expired(self, provider, day, touched, prefix, stats, check):
