@@ -564,6 +564,13 @@ msgid "Test Api Key (PAGOS360)"
 msgstr ""
 
 #. module: payment_pagos360
+#. odoo-python
+#: code:addons/payment_pagos360/models/payment_transaction.py:0
+msgid ""
+"The adhesion of transaction %s was signed but not charged. Please review it."
+msgstr ""
+
+#. module: payment_pagos360
 #: model:ir.model.constraint,message:payment_pagos360.constraint_pagos360_card_brand_name_uniq
 msgid "The card brand name must be unique."
 msgstr ""
