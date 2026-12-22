@@ -428,6 +428,8 @@ class PaymentTransaction(models.Model):
 
         try:
             entity_data = self.provider_id._pagos360_make_request(endpoint, method="GET")
+            if entity_name in const.DEBIT_ENTITY_BY_ADHESION_TYPE.values():
+                entity_data = self._pagos360_find_debit(entity_data, entity_id)
         except Exception as e:
             _logger.warning(
                 "Could not fetch paid_at from Pagos360 API for entity %s (%s): %s", entity_name, entity_id, e
@@ -435,6 +437,14 @@ class PaymentTransaction(models.Model):
             return False
 
         return self._pagos360_extract_paid_at(entity_data)
+
+    @api.model
+    def _pagos360_find_debit(self, response, debit_id):
+        """Return the debit with that exact id from a `?id=` listing, or None.
+
+        The filter of Pagos360 is not exact: it returns every debit whose id contains the text.
+        """
+        return next((row for row in response.get("data") or [] if str(row.get("id")) == str(debit_id)), None)
 
     def _pagos360_extract_paid_at(self, data):
         """Recursively look for a paid_at key in Pagos360 response payloads."""
@@ -610,10 +620,17 @@ class PaymentTransaction(models.Model):
         elif not self.pagos360_adhesion_type:
             entities.append(("payment_request", self._pagos360_get_payment_request()))
         else:
+            if not self.provider_reference:
+                _logger.warning("Pagos 360: tx %s has no debit id, so it was not checked.", self.reference)
+                return []
             entity_name = const.DEBIT_ENTITY_BY_ADHESION_TYPE[self.pagos360_adhesion_type]
             endpoint = "/%s?id=%s" % (entity_name.replace("_", "-"), self.provider_reference)
-            datas = provider._pagos360_make_request(endpoint, method="GET").get("data") or [None]
-            entities.append((entity_name, datas[0]))
+            response = provider._pagos360_make_request(endpoint, method="GET")
+            data = self._pagos360_find_debit(response, self.provider_reference)
+            if not data:
+                _logger.warning("Pagos 360: debit %s of tx %s was not found.", self.provider_reference, self.reference)
+                return []
+            entities.append((entity_name, data))
 
         payloads = []
         for entity_name, data in entities:
@@ -627,14 +644,21 @@ class PaymentTransaction(models.Model):
         result_msg = []
         for tx in self.filtered(lambda x: x.provider_code == "pagos360"):
             payloads = tx._pagos360_fetch_and_process_transaction()
-            if not payloads and tx.operation != "validation" and not tx.pagos360_adhesion_type:
-                result_msg.append(
-                    {
-                        "entity_name": "payment_request",
-                        "error": _("No payment request found in Pagos360 for reference %s.", tx.reference),
-                        "payload": {},
-                    }
-                )
+            if not payloads and tx.operation != "validation":
+                if tx.pagos360_adhesion_type:
+                    entity_name = const.DEBIT_ENTITY_BY_ADHESION_TYPE[tx.pagos360_adhesion_type]
+                    if tx.provider_reference:
+                        error = _(
+                            "No debit %(debit)s found in Pagos360 for reference %(reference)s.",
+                            debit=tx.provider_reference,
+                            reference=tx.reference,
+                        )
+                    else:
+                        error = _("Transaction %s has no debit id, so it was not checked in Pagos360.", tx.reference)
+                else:
+                    entity_name = "payment_request"
+                    error = _("No payment request found in Pagos360 for reference %s.", tx.reference)
+                result_msg.append({"entity_name": entity_name, "error": error, "payload": {}})
             result_msg += payloads
             self.env.cr.commit()  # pylint: disable=invalid-commit
         return self.pagos360_readable_result(result_msg)
