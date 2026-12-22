@@ -519,6 +519,15 @@ class PaymentTransaction(models.Model):
                     f"pagos360: cant send transaction {self.id}. State: {self.state} - Ref: {self.provider_reference}"
                 )
                 return
+            duplicate_message = self._pagos360_get_duplicate_message()
+            if duplicate_message:
+                self._set_error(duplicate_message)
+                # Subscriptions would take it as a failed payment and charge again while the other debit is pending.
+                self.is_post_processed = True
+                # Odoo saves the token of the last payment of an order, which must be the pending debit.
+                if "sale_order_ids" in self._fields:
+                    self.sale_order_ids = False
+                return
             if self.token_id.pagos360_adhesion_type == "card_adhesion":
                 req = self._pagos360_card_debit_request()
             elif self.token_id.pagos360_adhesion_type == "adhesion":
@@ -537,6 +546,60 @@ class PaymentTransaction(models.Model):
                 self._process(self.provider_code, self.simulate_webhook(entity_name, req))
                 self.env.cr.commit()  # pylint: disable=invalid-commit
         return super()._send_payment_request()
+
+    def _pagos360_get_duplicate_message(self):
+        """Return why this online debit must not be sent, or False if it can be.
+
+        Together with the other payments it exceeds what is owed, or it repeats one made a few minutes before.
+        Automatic and backend payments use the `offline` operation and are not checked.
+        """
+        self.ensure_one()
+        # The order of an invoice may have debits of other invoices. `sale` is not a dependency.
+        documents = self.invoice_ids or ("sale_order_ids" in self._fields and self.sale_order_ids)
+        if self.operation != "online_token" or not documents or documents.currency_id != self.currency_id:
+            return False
+        # The lock stops a simultaneous payment; the commit lets us see one that has just finished.
+        self.env.cr.commit()  # pylint: disable=invalid-commit
+        repeated_message = _(
+            "To avoid a duplicate charge, this payment was not made: we detected that another one for the same amount "
+            "has just been made. If you want to make another payment, please try again in %s minutes.",
+            const.DUPLICATE_DEBIT_MINUTES,
+        )
+        if not self.token_id.try_lock_for_update(allow_referencing=True):
+            return repeated_message
+        # An adhesion can be signed days after it was started: what was paid in between counts too.
+        started = (self.source_transaction_id or self).create_date
+        # An order may have been invoiced and paid by other means in between.
+        invoices = self.invoice_ids or documents.invoice_ids.filtered(
+            lambda inv: inv.move_type == "out_invoice"
+            and inv.payment_state in ("partial", "in_payment", "paid")
+            and inv.create_date >= started
+        )
+        payments = (documents.transaction_ids - self).filtered(
+            lambda tx: tx.operation not in ("validation", "refund")
+            and (
+                (
+                    tx.pagos360_adhesion_type
+                    and (tx.state == "pending" or (tx.state == "draft" and tx.provider_reference))
+                )
+                # The balance of an invoice already includes its registered payments.
+                or (
+                    tx.state == "done"
+                    and tx.last_state_change >= started
+                    and not (tx.payment_id and tx.invoice_ids & invoices)
+                )
+            )
+        )
+        owed = sum(documents.filtered(lambda doc: doc.state != "cancel").mapped("amount_total"))
+        owed -= sum(inv.amount_total - inv.amount_residual for inv in invoices if inv.state == "posted")
+        if self.currency_id.compare_amounts(self.amount + sum(payments.mapped("amount")), owed) > 0:
+            return _(
+                "This was not charged, because it exceeds the balance due. If you have already made a payment, "
+                "a debit takes a few days to be confirmed, so there is no need to pay again."
+            )
+        since = started - timedelta(minutes=const.DUPLICATE_DEBIT_MINUTES)
+        repeated = payments.filtered(lambda tx: tx.amount == self.amount and tx.create_date >= since)
+        return repeated_message if repeated else False
 
     def _pagos360_card_debit_request(self):
         today = fields.Date.today()
