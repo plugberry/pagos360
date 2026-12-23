@@ -111,6 +111,26 @@ class TestChildTransaction(TransactionCase):
             self.assertEqual(child.token_id, tx.token_id)
             mock_send.assert_called_once()
 
+    # -- Pagos360 also returns the adhesions whose reference contains the one we ask for --
+
+    def test_adhesion_of_another_transaction_is_not_charged(self):
+        tx = self._create_tx("online_redirect", True, amount=1500.0)
+        tx.reference = "SO100"
+        rows = [
+            {"id": 1, "state": "signed", "external_reference": "SO100-1"},
+            {"id": 2, "state": "signed", "external_reference": "SO1000"},
+        ]
+        with (
+            patch.object(type(self.provider), "_pagos360_make_request", return_value={"data": rows}),
+            patch.object(type(tx), "_process_notification_data") as mock_process,
+        ):
+            self.assertFalse(tx._pagos360_fetch_and_process_transaction())
+            mock_process.assert_not_called()
+            rows.append({"id": 3, "state": "signed", "external_reference": "SO100"})
+            payloads = tx._pagos360_fetch_and_process_transaction()
+        # One call per endpoint (card_adhesion and adhesion), each returning the same rows.
+        self.assertEqual([p["entity_id"] for p in payloads], [3, 3])
+
     # -- Escenario 5: doble notificación de firma (idempotencia) --
 
     def test_double_signed_notification_is_idempotent(self):
