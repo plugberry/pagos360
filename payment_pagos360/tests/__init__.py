@@ -8,3 +8,4 @@ from . import test_send_payment_request
 from . import test_webhook_amount
 from . import test_webhook_forgery
 from . import test_ensure_webhook
+from . import test_double_charge

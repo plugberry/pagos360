@@ -438,6 +438,15 @@ msgid "Pagos360 Cbu Number"
 msgstr ""
 
 #. module: payment_pagos360
+#. odoo-python
+#: code:addons/payment_pagos360/models/payment_transaction.py:0
+msgid ""
+"Pagos360 collected debit %(debit)s of adhesion %(reference)s on %(date)s, but "
+"Odoo has no transaction for it. Please check whether the customer was charged "
+"twice."
+msgstr ""
+
+#. module: payment_pagos360
 #: model:ir.model.fields,field_description:payment_pagos360.field_payment_transaction__pagos360_effective_payment_date
 msgid "Pagos360 Effective Payment Date"
 msgstr ""
@@ -606,6 +615,24 @@ msgstr ""
 #. odoo-python
 #: code:addons/payment_pagos360/models/payment_provider.py:0
 msgid "There is no Pagos360 provider enabled or in test mode."
+msgstr ""
+
+#. module: payment_pagos360
+#. odoo-python
+#: code:addons/payment_pagos360/models/payment_transaction.py:0
+msgid ""
+"This was not charged, because it exceeds the balance due. If you have already "
+"made a payment, a debit takes a few days to be confirmed, so there is no need "
+"to pay again."
+msgstr ""
+
+#. module: payment_pagos360
+#. odoo-python
+#: code:addons/payment_pagos360/models/payment_transaction.py:0
+msgid ""
+"To avoid a duplicate charge, this payment was not made: we detected that "
+"another one for the same amount has just been made. If you want to make "
+"another payment, please try again in %s minutes."
 msgstr ""
 
 #. module: payment_pagos360
