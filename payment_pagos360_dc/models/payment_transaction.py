@@ -55,6 +55,17 @@ class PaymentTransaction(models.Model):
         )
         return res
 
+    def simulate_webhook(self, entity_name, data):
+        """Override to skip the adhesions of other transactions when checking a validation."""
+        # The filter of Pagos360 is not exact: SO1 can also return the adhesions of SO1-1 or SO10.
+        if (
+            data
+            and self.operation == "validation"
+            and (data.get("external_reference") or "").strip() != (self.reference or "").strip()
+        ):
+            return None
+        return super().simulate_webhook(entity_name, data)
+
     def _process_notification_data(self, notification_data):
         super()._process_notification_data(notification_data)
         if self.provider_code != "pagos360":
