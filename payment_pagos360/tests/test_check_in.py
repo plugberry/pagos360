@@ -21,13 +21,13 @@ class TestCheckIn(TransactionCase):
         cls.payment_method = cls.env.ref("payment_pagos360.payment_method_pagos360")
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
 
-    def _make_tx(self, provider_reference=False):
+    def _make_tx(self, provider_reference=False, reference=REFERENCE):
         return self.env["payment.transaction"].create(
             {
                 "provider_id": self.provider.id,
                 "payment_method_id": self.payment_method.id,
                 "operation": "online_redirect",
-                "reference": REFERENCE,
+                "reference": reference,
                 "amount": 100.0,
                 "currency_id": self.env.company.currency_id.id,
                 "partner_id": self.partner.id,
@@ -129,6 +129,78 @@ class TestCheckIn(TransactionCase):
         # One call per endpoint (card_adhesion and adhesion), each returning the same rows.
         self.assertEqual([p["entity_id"] for p in payloads], [3, 3])
         self.assertEqual(mock_record.call_count, 2)
+
+    def _make_debit_tx(self, provider_reference, adhesion_type="card_adhesion"):
+        token = self.env["payment.token"].create(
+            {
+                "provider_id": self.provider.id,
+                "payment_method_id": self.payment_method.id,
+                "partner_id": self.partner.id,
+                "provider_ref": "70100",
+                "pagos360_adhesion_type": adhesion_type,
+            }
+        )
+        # The reference is unique: one per adhesion type, so a test can make both.
+        tx = self._make_tx(provider_reference=provider_reference, reference="DEBIT %s" % adhesion_type)
+        tx.with_context(payment_safe_write=True).write({"operation": "online_token", "token_id": token.id})
+        return tx
+
+    def _fetch_debit(self, tx, debit_ids):
+        """Read the debit of `tx` when Pagos360 returns `debit_ids`; return the API mock and the ids processed."""
+        rows = [{"id": debit_id, "state": "paid"} for debit_id in debit_ids]
+        with (
+            patch.object(type(self.provider), "_pagos360_make_request", return_value={"data": rows}) as mock_request,
+            patch.object(type(tx), "_record") as mock_record,
+        ):
+            tx._pagos360_fetch_and_process_transaction()
+        return mock_request, [call.args[0]["entity_id"] for call in mock_record.call_args_list]
+
+    def test_debit_lookup_only_processes_exact_id(self):
+        for adhesion_type in ("card_adhesion", "adhesion"):
+            with self.subTest(adhesion_type=adhesion_type):
+                tx = self._make_debit_tx("1234", adhesion_type=adhesion_type)
+                _mock_request, processed = self._fetch_debit(tx, [912345, 1234])
+                self.assertEqual(processed, [1234])
+
+    # A debit that is not found or has no id logs a warning, which runbot would count as a failure.
+    @mute_logger("odoo.addons.payment_pagos360.models.payment_transaction")
+    def test_debit_of_another_transaction_is_not_processed(self):
+        _mock_request, processed = self._fetch_debit(self._make_debit_tx("1234"), [912345])
+        self.assertFalse(processed)
+
+    @mute_logger("odoo.addons.payment_pagos360.models.payment_transaction")
+    def test_missing_debit_is_reported(self):
+        _calls, result = self._check_in(self._make_debit_tx("1234"), {"data": [{"id": 912345, "state": "paid"}]})
+        self.assertIn("No debit 1234 found", result)
+
+    @mute_logger("odoo.addons.payment_pagos360.models.payment_transaction")
+    def test_debit_without_id_is_not_looked_up(self):
+        mock_request, processed = self._fetch_debit(self._make_debit_tx(False), [912345])
+        mock_request.assert_not_called()
+        self.assertFalse(processed)
+
+    @mute_logger("odoo.addons.payment_pagos360.models.payment_transaction")
+    def test_debit_without_id_is_reported_as_not_checked(self):
+        calls, result = self._check_in(self._make_debit_tx(False), {"data": []})
+        self.assertFalse(calls)
+        self.assertIn("has no debit id", result)
+
+    def test_paid_at_comes_from_the_exact_debit(self):
+        tx = self._make_tx()
+        other = {"id": 912345, "request_result": [{"paid_at": "2026-01-10T10:00:00-03:00"}]}
+        own = {"id": 1234, "request_result": [{"paid_at": "2026-02-20T10:00:00-03:00"}]}
+        for entity_name in ("card_debit_request", "debit_request"):
+            for rows, expected in (([other, own], "2026-02-20T10:00:00-03:00"), ([other], False)):
+                with (
+                    self.subTest(entity_name=entity_name, rows=len(rows)),
+                    patch.object(type(self.provider), "_pagos360_make_request", return_value={"data": rows}),
+                ):
+                    self.assertEqual(tx._pagos360_get_paid_at_from_request(entity_name, 1234), expected)
+
+    @mute_logger("odoo.addons.payment_pagos360.models.payment_transaction")
+    def test_paid_at_tolerates_an_unexpected_answer(self):
+        with patch.object(type(self.provider), "_pagos360_make_request", return_value=[]):
+            self.assertFalse(self._make_tx()._pagos360_get_paid_at_from_request("debit_request", 1234))
 
     def test_explicit_date_range(self):
         from_date = fields.Date.today() - relativedelta(months=6)
