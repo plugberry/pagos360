@@ -101,6 +101,21 @@ class TestCheckIn(TransactionCase):
         self.assertNotIn("created_at", calls[0])
         self.assertEqual(tx.state, "done")
 
+    def test_retried_adhesion_is_not_saved_twice(self):
+        tx = self._make_tx()
+        tx.write({"operation": "validation", "reference": "V-20260101100000"})
+        rows = [{"id": 1, "state": "signed", "external_reference": "V-20260101100000-1"}]
+        with (
+            patch.object(type(self.provider), "_pagos360_make_request", return_value={"data": rows}),
+            patch.object(type(tx), "_process_notification_data") as mock_process,
+        ):
+            self.assertFalse(tx._pagos360_fetch_and_process_transaction())
+            mock_process.assert_not_called()
+            rows.append({"id": 2, "state": "signed", "external_reference": "V-20260101100000"})
+            payloads = tx._pagos360_fetch_and_process_transaction()
+        # One call per endpoint (card_adhesion and adhesion), each returning the same rows.
+        self.assertEqual([p["entity_id"] for p in payloads], [2, 2])
+
     def test_explicit_date_range(self):
         from_date = fields.Date.today() - relativedelta(months=6)
         to_date = fields.Date.today()

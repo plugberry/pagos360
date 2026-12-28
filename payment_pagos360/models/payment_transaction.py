@@ -424,12 +424,16 @@ class PaymentTransaction(models.Model):
         ref_sanitized = self._pagos360_sanitized_reference()
 
         if self.operation == "validation":
+            reference = (self.reference or "").strip()
             for entity_name, endpoint in [
                 ("card_adhesion", "/card-adhesion?external_reference=%s&page=1" % ref_sanitized),
                 ("adhesion", "/adhesion?external_reference=%s&page=1" % ref_sanitized),
             ]:
                 datas = self.provider_id._pagos360_make_request(endpoint, method="GET")
-                for data in datas.get("data", []):
+                for data in datas.get("data") or []:
+                    # The filter is not exact: SO1 can also return the adhesions of SO1-1 or SO10.
+                    if (data.get("external_reference") or "").strip() != reference:
+                        continue
                     payload = self.simulate_webhook(entity_name, data)
                     if payload:
                         payloads.append(payload)
