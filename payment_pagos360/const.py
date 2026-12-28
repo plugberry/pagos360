@@ -64,3 +64,6 @@ CONTROL_STATES = {
     "chargeback": (("done",), ("cancel",)),
     "signed_adhesion": (("draft", "pending"), ("done",)),
 }
+
+# An online debit is refused if it repeats the amount of another payment made less than these minutes before.
+DUPLICATE_DEBIT_MINUTES = 10

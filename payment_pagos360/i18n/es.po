@@ -474,6 +474,18 @@ msgid "Pagos360 Cbu Number"
 msgstr "Número de CBU Pagos360"
 
 #. module: payment_pagos360
+#. odoo-python
+#: code:addons/payment_pagos360/models/payment_transaction.py:0
+msgid ""
+"Pagos360 collected debit %(debit)s of adhesion %(reference)s on %(date)s, but "
+"Odoo has no transaction for it. Please check whether the customer was charged "
+"twice."
+msgstr ""
+"Pagos360 cobró el débito %(debit)s de la adhesión %(reference)s el %(date)s, "
+"pero Odoo no tiene una transacción para ese débito. Por favor, revise si se le "
+"cobró dos veces al cliente."
+
+#. module: payment_pagos360
 #: model:ir.model.fields,field_description:payment_pagos360.field_payment_transaction__pagos360_effective_payment_date
 msgid "Pagos360 Effective Payment Date"
 msgstr "Fecha de pago efectivo de Pagos360"
@@ -652,6 +664,30 @@ msgstr "El código técnico de este proveedor de pagos."
 #: code:addons/payment_pagos360/models/payment_provider.py:0
 msgid "There is no Pagos360 provider enabled or in test mode."
 msgstr "No hay ningún proveedor de Pagos360 habilitado o en modo de prueba."
+
+#. module: payment_pagos360
+#. odoo-python
+#: code:addons/payment_pagos360/models/payment_transaction.py:0
+msgid ""
+"This was not charged, because it exceeds the balance due. If you have already "
+"made a payment, a debit takes a few days to be confirmed, so there is no need "
+"to pay again."
+msgstr ""
+"No se realizó el cobro, porque supera lo que falta pagar. Si ya hizo un pago, "
+"un débito tarda unos días en confirmarse, así que no es necesario volver a "
+"pagar."
+
+#. module: payment_pagos360
+#. odoo-python
+#: code:addons/payment_pagos360/models/payment_transaction.py:0
+msgid ""
+"To avoid a duplicate charge, this payment was not made: we detected that "
+"another one for the same amount has just been made. If you want to make "
+"another payment, please try again in %s minutes."
+msgstr ""
+"Para evitar un cobro duplicado, no realizamos este pago: detectamos que "
+"recién se hizo otro por el mismo importe. Si quiere hacer otro pago, "
+"inténtelo de nuevo en %s minutos."
 
 #. module: payment_pagos360
 #. odoo-python
