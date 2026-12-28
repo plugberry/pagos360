@@ -172,16 +172,13 @@ class TestDoubleCharge(AccountTestInvoicingCommon):
         self.assertFalse(self.sent)
 
     def test_order_adhesion_signed_after_its_invoice_was_paid(self):
-        order, links = self._create_order(2 * AMOUNT)
-        order.action_confirm()
-        order.order_line.qty_delivered = 1
+        order, links = self._create_order(AMOUNT)
+        self.invoice.invoice_line_ids.sale_line_ids = order.order_line
         adhesions = [
             self._make_tx(operation="validation", amount=0.0, pagos360_child_amount=amount, **links)
-            for amount in (2 * AMOUNT, AMOUNT)
+            for amount in (AMOUNT, AMOUNT / 2)
         ]
-        self.invoice = order._create_invoices()
-        self.invoice.action_post()
-        self._register_payment(AMOUNT)
+        self._register_payment(AMOUNT / 2)
         for adhesion, state in zip(adhesions, ("error", "pending")):
             adhesion._pagos360_spawn_child_charge()
             with self.subTest(amount=adhesion.pagos360_child_amount):
