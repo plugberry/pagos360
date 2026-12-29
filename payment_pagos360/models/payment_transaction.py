@@ -27,7 +27,12 @@ class PaymentTransaction(models.Model):
 
     pagos360_adhesion_type = fields.Selection(related="token_id.pagos360_adhesion_type", store=True)
     pagos360_effective_payment_date = fields.Date()
-    pagos360_debit_execution_date = fields.Date(string="Fecha de débito al cliente", readonly=True)
+    pagos360_debit_execution_date = fields.Date(
+        string="Fecha prevista (según configuración)",
+        readonly=True,
+        help="Calculada por Odoo con los días de ejecución o de corte del proveedor. "
+        "No es un dato informado por Pagos360.",
+    )
     pagos360_estimated_charge_date = fields.Date(
         string="Fecha estimada de cobro",
         compute="_compute_pagos360_estimated_charge_date",
