@@ -15,9 +15,6 @@
         "data/payment_provider_data.xml",
         "data/payment_method_data.xml",
     ],
-    "demo": [
-        "demo/payment_provider_demo.xml",
-    ],
     "license": "LGPL-3",
     "application": True,
     "installable": True,

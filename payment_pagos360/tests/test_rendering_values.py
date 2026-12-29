@@ -3,6 +3,8 @@ from unittest.mock import patch
 from odoo.exceptions import ValidationError
 from odoo.tests.common import TransactionCase, tagged
 
+from .common import TEST_CREDENTIALS
+
 
 @tagged("post_install", "-at_install")
 class TestRenderingValues(TransactionCase):
@@ -12,7 +14,7 @@ class TestRenderingValues(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
 
     def test_unsupported_payment_method_is_refused(self):

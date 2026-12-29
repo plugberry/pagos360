@@ -2,6 +2,8 @@ from unittest.mock import patch
 
 from odoo.tests.common import TransactionCase, tagged
 
+from .common import TEST_CREDENTIALS
+
 PLATFORM_WEBHOOK = "https://cliente.adhoc.ar/payment/pagos360/webhook"
 EVENTS = ("paid", "reverted")
 
@@ -12,7 +14,7 @@ class TestEnsureWebhook(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False, "pagos360_test_api_key": "test-key"})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.icp = cls.env["ir.config_parameter"].sudo()
         cls.icp.set_str("saas_client.platform_url", "https://cliente.adhoc.ar")
 

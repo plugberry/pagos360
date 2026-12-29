@@ -41,11 +41,11 @@ class TestBarcodeRequest(AccountTestInvoicingCommon):
             .copy({"company_id": cls.company_data["company"].id})
         )
         cls.provider.write({"active": True, "is_live": False, "pagos360_test_api_key": "test-key"})
-        # The demo provider shares the company: archive it so it does not take part. By SQL, as
+        # The default provider shares the company: archive it so it does not take part. By SQL, as
         # payment_pagos360 checks the keys on write.
-        demo = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.env.cr.execute("UPDATE payment_provider SET active = FALSE WHERE id = %s", [demo.id])
-        demo.invalidate_recordset(["active"])
+        default_provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
+        cls.env.cr.execute("UPDATE payment_provider SET active = FALSE WHERE id = %s", [default_provider.id])
+        default_provider.invalidate_recordset(["active"])
 
     def setUp(self):
         super().setUp()

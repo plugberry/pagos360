@@ -2,6 +2,8 @@ from unittest.mock import patch
 
 from odoo.tests.common import TransactionCase, tagged
 
+from .common import TEST_CREDENTIALS
+
 CBU = "3220001801000020816200"
 
 
@@ -13,7 +15,7 @@ class TestTokenValues(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
 
     def test_cbu_payment_details_show_last_digits(self):

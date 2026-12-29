@@ -46,7 +46,7 @@ class PaymentToken(models.Model):
 
         # Skip API calls in the following scenarios:
         # 1. During unit tests (test_enable config is True)
-        # 2. When loading XML data with noupdate flag (demo data or data files)
+        # 2. When loading XML data with noupdate flag (data files)
         if config["test_enable"] or self.env.context.get("noupdate"):
             return
 

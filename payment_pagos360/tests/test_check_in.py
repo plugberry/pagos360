@@ -6,6 +6,8 @@ from odoo.exceptions import UserError
 from odoo.tests.common import TransactionCase, tagged
 from odoo.tools import mute_logger
 
+from .common import TEST_CREDENTIALS
+
 # The reference comes from the sale order name, which may carry a trailing space.
 REFERENCE = "Flia. TEST , TEST , Nombre "
 REQUEST_ID = 109019359
@@ -17,7 +19,7 @@ class TestCheckIn(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.payment_method = cls.env.ref("payment_pagos360.payment_method_pagos360")
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
 

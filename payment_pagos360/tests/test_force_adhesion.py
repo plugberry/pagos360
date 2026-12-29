@@ -3,6 +3,8 @@ from unittest.mock import patch
 from odoo.tests.common import TransactionCase, tagged
 from odoo.tools import mute_logger
 
+from .common import TEST_CREDENTIALS, create_test_token
+
 
 @tagged("post_install", "-at_install")
 class TestAdhesionFlow(TransactionCase):
@@ -10,10 +12,11 @@ class TestAdhesionFlow(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
         cls.payment_method = cls.env.ref("payment_pagos360.payment_method_pagos360")
         cls.currency = cls.env.company.currency_id
+        cls.token = create_test_token(cls.provider, cls.partner)
 
     # --- _get_specific_create_values --------------------------------------------------
 
@@ -62,7 +65,7 @@ class TestAdhesionFlow(TransactionCase):
     # --- _pagos360_spawn_child_charge -------------------------------------------------
 
     def _make_validation_tx(self, child_amount=500.0, with_token=True, token=None):
-        token = token or (self.env.ref("payment_pagos360.pagos360_tests_token") if with_token else False)
+        token = token or (self.token if with_token else False)
         tx = self.env["payment.transaction"].create(
             {
                 "provider_id": self.provider.id,
@@ -120,7 +123,7 @@ class TestAdhesionFlow(TransactionCase):
 
     def _make_other_token(self):
         # A new signed validation creates its own token for the same adhesion.
-        return self.env.ref("payment_pagos360.pagos360_tests_token").copy({"partner_id": self.partner.id})
+        return self.token.copy()
 
     @mute_logger("odoo.addons.payment_pagos360.models.payment_transaction")
     def test_spawn_noop_when_adhesion_already_charged(self):

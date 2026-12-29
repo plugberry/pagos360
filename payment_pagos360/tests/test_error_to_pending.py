@@ -4,6 +4,8 @@ from odoo.exceptions import UserError
 from odoo.tests.common import TransactionCase, tagged
 from odoo.tools import mute_logger
 
+from .common import TEST_CREDENTIALS
+
 REFERENCE = "TEST/2026/00002"
 AMOUNT = 86223.0
 ENTITY_ID = 999101
@@ -19,7 +21,7 @@ class TestErrorToPending(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.payment_method = cls.env.ref("payment_pagos360.payment_method_pagos360")
         cls.currency = cls.env.company.currency_id
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
