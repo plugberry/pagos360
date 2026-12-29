@@ -436,11 +436,6 @@ class PaymentProvider(models.Model):
             state_changed_providers = providers_pagos360.filtered("active")
             if state_changed_providers:
                 related_tokens = self.env["payment.token"].search([("provider_id", "in", state_changed_providers.ids)])
-                # Exclude test tokens from the check
-                test_token = self.env.ref("payment_pagos360.pagos360_tests_token", raise_if_not_found=False)
-                if test_token:
-                    related_tokens = related_tokens - test_token
-
                 if related_tokens:
                     raise UserError(
                         _(

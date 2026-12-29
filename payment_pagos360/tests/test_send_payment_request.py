@@ -5,6 +5,8 @@ from odoo import fields
 from odoo.exceptions import ValidationError
 from odoo.tests.common import TransactionCase, tagged
 
+from .common import TEST_CREDENTIALS
+
 REFERENCE = "TEST/TOKEN/CHARGE"
 ENTITY_ID = 999501
 
@@ -17,7 +19,7 @@ class TestSendPaymentRequest(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.payment_method = cls.env.ref("payment_pagos360.payment_method_pagos360")
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
 

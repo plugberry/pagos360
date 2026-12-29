@@ -2,6 +2,8 @@ from unittest.mock import patch
 
 from odoo.tests.common import TransactionCase, tagged
 
+from .common import TEST_CREDENTIALS
+
 
 @tagged("post_install", "-at_install")
 class TestDebitDueDate(TransactionCase):
@@ -9,7 +11,7 @@ class TestDebitDueDate(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False, "pagos360_debit_execution_days": 5})
+        cls.provider.write({"active": True, "is_live": False, "pagos360_debit_execution_days": 5, **TEST_CREDENTIALS})
         cls.tx = cls.env["payment.transaction"].create(
             {
                 "provider_id": cls.provider.id,

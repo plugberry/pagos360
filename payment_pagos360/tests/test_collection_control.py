@@ -9,6 +9,7 @@ from odoo.tests.common import TransactionCase, tagged
 from odoo.tools import mute_logger
 
 from .. import const
+from .common import TEST_CREDENTIALS, create_test_token
 
 LOGGER = "odoo.addons.payment_pagos360.models.payment_transaction"
 
@@ -25,11 +26,11 @@ class TestCollectionControl(TransactionCase):
         cls.now = fields.Datetime.now().replace(hour=15, minute=0, second=0, microsecond=0)
         cls.startClassPatcher(freeze_time(cls.now))
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.day = cls.provider._pagos360_get_control_date()
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
         cls.Transaction = cls.env["payment.transaction"]
-        cls.token = cls.env.ref("payment_pagos360.pagos360_tests_token")
+        cls.token = create_test_token(cls.provider, cls.partner)
 
     def _make_tx(self, operation="online_redirect", state="pending", created_on=None, **values):
         tx = self.Transaction.create(

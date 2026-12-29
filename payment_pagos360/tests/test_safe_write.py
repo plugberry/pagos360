@@ -3,6 +3,8 @@ from unittest.mock import patch
 from odoo.addons.payment import utils as payment_utils
 from odoo.tests.common import HttpCase, tagged
 
+from .common import TEST_CREDENTIALS
+
 REQUEST_ID = "109019359"
 DEBIT_ID = "121048091"
 
@@ -15,7 +17,7 @@ class TestSafeWrite(HttpCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
         cls.currency = cls.env.company.currency_id
 

@@ -2,6 +2,8 @@ from unittest.mock import patch
 
 from odoo.tests.common import TransactionCase, tagged
 
+from .common import TEST_CREDENTIALS
+
 
 @tagged("post_install", "-at_install")
 class TestDebitReference(TransactionCase):
@@ -12,7 +14,7 @@ class TestDebitReference(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.provider = cls.env.ref("payment_pagos360.payment_provider_pagos360")
-        cls.provider.write({"active": True, "is_live": False})
+        cls.provider.write({"active": True, "is_live": False, **TEST_CREDENTIALS})
         cls.payment_method = cls.env.ref("payment_pagos360.payment_method_pagos360")
         cls.currency = cls.env.company.currency_id
         cls.partner = cls.env["res.partner"].create({"name": "Test Buyer"})
