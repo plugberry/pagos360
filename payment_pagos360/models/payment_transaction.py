@@ -2,7 +2,7 @@ import logging
 import pprint
 import traceback
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytz
 from dateutil.relativedelta import relativedelta
@@ -27,7 +27,24 @@ class PaymentTransaction(models.Model):
 
     pagos360_adhesion_type = fields.Selection(related="token_id.pagos360_adhesion_type", store=True)
     pagos360_effective_payment_date = fields.Date()
-    pagos360_debit_execution_date = fields.Date(string="Fecha de débito al cliente", readonly=True)
+    pagos360_debit_execution_date = fields.Date(
+        string="Fecha prevista (según configuración)",
+        readonly=True,
+        help="Calculada por Odoo con los días de ejecución o de corte del proveedor. "
+        "No es un dato informado por Pagos360.",
+    )
+    pagos360_estimated_charge_date = fields.Date(
+        string="Fecha estimada de cobro",
+        compute="_compute_pagos360_estimated_charge_date",
+        store=True,
+        help="Cobrada: la fecha efectiva de pago. Débito CBU pendiente: la fecha prevista. "
+        "En el resto, un débito rechazado incluido, queda vacía.",
+    )
+    pagos360_estimated_settlement_date = fields.Date(
+        string="Fecha estimada de acreditación",
+        readonly=True,
+        help="Fecha de acreditación en la cuenta propia, informada por Pagos360 al cobrar.",
+    )
     pagos360_child_amount = fields.Float(
         string="Pagos 360 Child Charge Amount",
         help="Original transaction amount preserved when the operation is converted to "
@@ -340,6 +357,7 @@ class PaymentTransaction(models.Model):
         )
         if paid_at:
             self.pagos360_effective_payment_date = paid_at[:10]
+        self._pagos360_set_estimated_settlement_date(payment_data.get("payload"))
         payment_status = payment_data.get("type")
         try:
             if payment_status in [
@@ -449,14 +467,60 @@ class PaymentTransaction(models.Model):
 
         if isinstance(data, list):
             # A debit may carry several results; only the collected one holds the real payment date.
-            collected = [
-                item for item in data if isinstance(item, dict) and str(item.get("type", "")).startswith("collected")
-            ]
+            collected = [item for item in data if self._pagos360_is_collected(item)]
             for item in collected or data:
                 paid_at = self._pagos360_extract_paid_at(item)
                 if paid_at:
                     return paid_at
 
+        return False
+
+    def _pagos360_is_collected(self, result):
+        """Whether a ``request_result`` item is the collected attempt and not a rejected one."""
+        return isinstance(result, dict) and str(result.get("type", "")).startswith("collected")
+
+    def _pagos360_set_estimated_settlement_date(self, payload):
+        """Set the settlement date only from the date Pagos360 informs, never from a fixed term.
+
+        A payload without that date leaves the stored value as it is.
+        """
+        if not isinstance(payload, dict):
+            return
+        collected = next((r for r in payload.get("request_result") or [] if self._pagos360_is_collected(r)), {})
+        settlement = self._pagos360_date_from_api(collected.get("available_at"))
+        if settlement:
+            self.pagos360_estimated_settlement_date = settlement
+
+    @api.depends(
+        "state",
+        "provider_code",
+        "pagos360_adhesion_type",
+        "pagos360_effective_payment_date",
+        "pagos360_debit_execution_date",
+    )
+    def _compute_pagos360_estimated_charge_date(self):
+        """Charge date by state: once collected the effective one, while a CBU debit waits the expected one.
+
+        Anything else, a rejected debit included, has no charge date to show: a card debit is
+        executed on a day Pagos360 does not inform in advance.
+        """
+        for tx in self:
+            if tx.provider_code != "pagos360":
+                tx.pagos360_estimated_charge_date = False
+            elif tx.state == "done":
+                tx.pagos360_estimated_charge_date = tx.pagos360_effective_payment_date
+            elif tx.state in ("draft", "pending") and tx.pagos360_adhesion_type == "adhesion":
+                tx.pagos360_estimated_charge_date = tx.pagos360_debit_execution_date
+            else:
+                tx.pagos360_estimated_charge_date = False
+
+    def _pagos360_date_from_api(self, value):
+        """Date of a Pagos360 value, which comes as ISO on reads and as dd-mm-yyyy on some echoes."""
+        for date_format in ("%Y-%m-%d", "%d-%m-%Y"):
+            try:
+                return datetime.strptime(value[:10], date_format).date()
+            except (TypeError, ValueError):
+                continue
         return False
 
     def _extract_token_values(self, payment_data):
