@@ -58,55 +58,39 @@ class PaymentToken(models.Model):
                     _logger.exception("Unable to delete token in PAGOS360")
 
     def pagos360_check_for_similar_transactions(self, days_frame=1):
+        """Return a message with the debits that Pagos360 has for these adhesions since `days_frame` days ago."""
         from_date = datetime.strftime(fields.Date.today() - timedelta(days=days_frame), "%d-%m-%Y")
         to_date = datetime.strftime(fields.Date.today(), "%d-%m-%Y")
-
-        card_adhesions = self.filtered(
-            lambda x: x.pagos360_adhesion_type == "card_adhesion" and x.provider_code == "pagos360"
-        )
         message = ""
-        for provider_id in card_adhesions.mapped("provider_id"):
-            current_page = 1
-            total_pages = 1
-            provider_adhesions = card_adhesions.filtered(lambda x: x.provider_id == provider_id)
-            provider_references = provider_adhesions.mapped("pagos360_external_reference")
-
-            while current_page <= total_pages:
-                data = provider_id._pagos360_make_request(
-                    f"/card-debit-request?created_at_gte={from_date}&created_at_lte={to_date}&page={current_page}",
-                    method="GET",
-                )
-                current_page = data.get("current_page", 1) + 1
-                items_per_page = data.get("items_per_page", 20)
-                total_count = data.get("total_count", 0)
-                total_pages = ceil(total_count / items_per_page)
-                for transaction in data.get("data", []):
-                    if str(transaction.get("adhesion", {}).get("id", "")) in provider_references:
+        for adhesion_type, endpoint, amount_key in (
+            ("card_adhesion", "/card-debit-request", "amount"),
+            ("adhesion", "/debit-request", "first_total"),
+        ):
+            tokens = self.filtered(
+                lambda t, adhesion_type=adhesion_type: t.provider_code == "pagos360"
+                and t.pagos360_adhesion_type == adhesion_type
+            )
+            for provider, provider_tokens in tokens.grouped("provider_id").items():
+                adhesion_ids = set(provider_tokens.mapped("provider_ref"))
+                current_page = total_pages = 1
+                while current_page <= total_pages:
+                    data = provider._pagos360_make_request(
+                        f"{endpoint}?created_at_gte={from_date}&created_at_lte={to_date}&page={current_page}",
+                        method="GET",
+                    )
+                    current_page = data.get("current_page", 1) + 1
+                    total_pages = ceil(data.get("total_count", 0) / data.get("items_per_page", 20))
+                    for debit in data.get("data", []):
+                        adhesion = debit.get(adhesion_type) or {}
+                        if str(adhesion.get("id", "")) not in adhesion_ids:
+                            continue
+                        if debit.get("state") in ("expired", "canceled", "rejected"):
+                            continue
                         message += _(
-                            f"Pagos360: Similar payment found {transaction['id']} for  {transaction['adhesion'].get('adhesion_holder_name')}, {transaction['state']} {transaction['first_total']}\n"
-                        )
-
-        cbu_adhesions = self.filtered(
-            lambda x: x.pagos360_adhesion_type == "adhesion" and x.provider_code == "pagos360"
-        )
-        for provider_id in cbu_adhesions.mapped("provider_id"):
-            current_page = 1
-            total_pages = 1
-            provider_adhesions = cbu_adhesions.filtered(lambda x: x.provider_id == provider_id)
-            provider_references = provider_adhesions.mapped("provider_ref")
-
-            while current_page <= total_pages:
-                data = provider_id._pagos360_make_request(
-                    f"/debit-request?created_at_gte={from_date}&created_at_lte={to_date}&page={current_page}",
-                    method="GET",
-                )
-                current_page = data.get("current_page", 1) + 1
-                items_per_page = data.get("items_per_page", 20)
-                total_count = data.get("total_count", 0)
-                total_pages = ceil(total_count / items_per_page)
-                for transaction in data.get("data", []):
-                    if str(transaction.get("adhesion", {}).get("id", "")) in provider_references:
-                        message += _(
-                            f"Pagos360: Similar payment found {transaction['id']} for  {transaction['adhesion'].get('adhesion_holder_name')}, {transaction['state']} {transaction['first_total']}\n"
+                            "Pagos360: Similar payment found %(debit)s for %(holder)s, %(state)s %(amount)s\n",
+                            debit=debit.get("id"),
+                            holder=adhesion.get("adhesion_holder_name"),
+                            state=debit.get("state"),
+                            amount=debit.get(amount_key, ""),
                         )
         return message
